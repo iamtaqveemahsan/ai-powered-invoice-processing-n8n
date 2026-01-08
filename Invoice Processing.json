@@ -1,0 +1,248 @@
+{
+    "name": "Invoice Processing (Public Template)",
+    "nodes": [
+        {
+            "id": "google_drive_trigger",
+            "name": "Google Drive Trigger",
+            "type": "n8n-nodes-base.googleDriveTrigger",
+            "typeVersion": 1,
+            "position": [ -600, 0 ],
+            "parameters": {
+                "pollTimes": {
+                    "item": [ { "mode": "everyMinute" } ]
+                },
+                "triggerOn": "specificFolder",
+                "folderToWatch": {
+                    "__rl": true,
+                    "value": "GOOGLE_DRIVE_FOLDER_ID",
+                    "mode": "list"
+                },
+                "event": "fileCreated"
+            }
+        },
+        {
+            "id": "download_invoice",
+            "name": "Download Invoice",
+            "type": "n8n-nodes-base.googleDrive",
+            "typeVersion": 3,
+            "position": [ -350, 0 ],
+            "parameters": {
+                "operation": "download",
+                "fileId": {
+                    "__rl": true,
+                    "value": "={{ $json.id }}",
+                    "mode": "id"
+                }
+            }
+        },
+        {
+            "id": "extract_pdf",
+            "name": "Extract PDF Text",
+            "type": "n8n-nodes-base.extractFromFile",
+            "typeVersion": 1,
+            "position": [ -100, 0 ],
+            "parameters": {
+                "operation": "pdf"
+            }
+        },
+        {
+            "id": "llm_model",
+            "name": "LLM Model",
+            "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+            "typeVersion": 1,
+            "position": [ 150, 150 ],
+            "parameters": {
+                "model": "LLM_MODEL_NAME"
+            }
+        },
+        {
+            "id": "invoice_extractor",
+            "name": "Invoice Information Extractor",
+            "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+            "typeVersion": 1,
+            "position": [ 150, 0 ],
+            "parameters": {
+                "text": "={{ $json.text }}",
+                "attributes": {
+                    "attributes": [
+                        {
+                            "name": "invoice number",
+                            "required": true
+                        },
+                        {
+                            "name": "client name",
+                            "required": true
+                        },
+                        {
+                            "name": "client address",
+                            "required": true
+                        },
+                        {
+                            "name": "total amount",
+                            "required": true
+                        },
+                        {
+                            "name": "invoice date",
+                            "type": "date",
+                            "required": true
+                        },
+                        {
+                            "name": "due date",
+                            "type": "date",
+                            "required": true
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "id": "update_sheet",
+            "name": "Update Invoice Sheet",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [ 450, 0 ],
+            "parameters": {
+                "operation": "append",
+                "documentId": {
+                    "__rl": true,
+                    "value": "GOOGLE_SHEET_ID",
+                    "mode": "list"
+                },
+                "sheetName": {
+                    "__rl": true,
+                    "value": "Sheet1",
+                    "mode": "list"
+                },
+                "columns": {
+                    "mappingMode": "defineBelow",
+                    "value": {
+                        "invoice number": "={{ $json.output['invoice number'] }}",
+                        "client name": "={{ $json.output['client name'] }}",
+                        "total amount": "={{ $json.output['total amount'] }}",
+                        "invoice date": "={{ $json.output['invoice date'] }}",
+                        "due date": "={{ $json.output['due date'] }}"
+                    }
+                }
+            }
+        },
+        {
+            "id": "email_writer",
+            "name": "Generate Invoice Email",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [ 700, 0 ],
+            "parameters": {
+                "jsonOutput": true,
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are an email assistant. Create a professional internal email notifying the billing team that a new invoice has been processed and saved."
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "id": "send_email",
+            "name": "Send Email",
+            "type": "n8n-nodes-base.gmail",
+            "typeVersion": 2,
+            "position": [ 950, 0 ],
+            "parameters": {
+                "sendTo": "billing@company.com",
+                "subject": "={{ $json.message.content.subject }}",
+                "emailType": "text",
+                "message": "={{ $json.message.content.email }}"
+            }
+        }
+    ],
+    "connections": {
+        "Google Drive Trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Download Invoice",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Download Invoice": {
+            "main": [
+                [
+                    {
+                        "node": "Extract PDF Text",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract PDF Text": {
+            "main": [
+                [
+                    {
+                        "node": "Invoice Information Extractor",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "LLM Model": {
+            "ai_languageModel": [
+                [
+                    {
+                        "node": "Invoice Information Extractor",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Invoice Information Extractor": {
+            "main": [
+                [
+                    {
+                        "node": "Update Invoice Sheet",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Update Invoice Sheet": {
+            "main": [
+                [
+                    {
+                        "node": "Generate Invoice Email",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Invoice Email": {
+            "main": [
+                [
+                    {
+                        "node": "Send Email",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": false,
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "meta": {
+        "template": true,
+        "public": true
+    },
+    "tags": [ "n8n", "invoice", "automation", "ai" ]
+}
